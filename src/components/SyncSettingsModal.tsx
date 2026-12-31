@@ -25,7 +25,9 @@ interface SyncSettingsModalProps {
     syncUrl: string,
     syncFormNow: boolean
   ) => void;
-  onSyncResponses: (syncUrlOverride?: string) => Promise<void>;
+  onSyncResponses: (
+    syncUrlOverride?: string
+  ) => Promise<{ ok: boolean; error?: string; count?: number }>;
 }
 
 export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
@@ -41,6 +43,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   const [formUrlDraft, setFormUrlDraft] = useState(googleFormUrl);
   const [syncUrlDraft, setSyncUrlDraft] = useState(syncUrl);
   const [error, setError] = useState<string | null>(null);
+  const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
   const [showScript, setShowScript] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedFormLink, setCopiedFormLink] = useState(false);
@@ -50,6 +53,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
     setFormUrlDraft(googleFormUrl);
     setSyncUrlDraft(syncUrl);
     setError(null);
+    setSyncSuccessMsg(null);
     setCopiedScript(false);
     setCopiedFormLink(false);
   }, [isOpen, googleFormUrl, syncUrl]);
@@ -74,7 +78,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       return;
     }
     if (trimmedSync && !isValidHttpUrl(trimmedSync)) {
-      setError('Google Apps Script Web App URL must start with https://.');
+      setError('Sync URL must start with https://.');
       return;
     }
 
@@ -92,13 +96,25 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
     }
     if (!isValidHttpUrl(trimmedSync)) {
       setError(
-        'Paste your Google Apps Script Web App URL below to import responses from your Sheet.'
+        'Paste your Google Apps Script Web App (/exec) URL or a shared Google Sheet link below to import responses.'
       );
       return;
     }
     setError(null);
+    setSyncSuccessMsg(null);
     onSaveSettings(trimmedForm, trimmedSync, false);
-    await onSyncResponses(trimmedSync);
+    const result = await onSyncResponses(trimmedSync);
+    if (!result.ok) {
+      setError(result.error ?? 'Response sync failed.');
+      setShowScript(true);
+    } else {
+      const count = result.count ?? 0;
+      setSyncSuccessMsg(
+        count === 0
+          ? 'Connected! Your Form/Sheet currently has 0 submitted responses.'
+          : `Synced ${count} ${count === 1 ? 'response' : 'responses'} successfully.`
+      );
+    }
   };
 
   const handleCopySnippet = async () => {
@@ -223,15 +239,15 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
             </p>
           </div>
 
-          {/* 2. Optional Apps Script Sync URL */}
+          {/* 2. Optional Apps Script / Sheet Sync URL */}
           <div className="border-t border-white/[0.08] pt-4 space-y-3">
             <div>
               <label
                 htmlFor="apps-script-url-input"
                 className="block text-xs font-medium text-zinc-200"
               >
-                Google Apps Script Web App URL{' '}
-                <span className="text-zinc-500 font-normal">(optional auto-sync)</span>
+                Apps Script Web App URL or Google Sheet Link{' '}
+                <span className="text-zinc-500 font-normal">(for syncing responses)</span>
               </label>
               <input
                 id="apps-script-url-input"
@@ -240,15 +256,15 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                 onChange={(e) => {
                   setSyncUrlDraft(e.target.value);
                   if (error) setError(null);
+                  if (syncSuccessMsg) setSyncSuccessMsg(null);
                 }}
-                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                placeholder="https://script.google.com/macros/s/AKfycb.../exec  or  Google Sheet URL"
                 className="mt-1.5 h-10 w-full rounded-lg bg-zinc-950 border border-white/[0.1] px-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               />
               <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
-                Optional webhook to push poll games to your Form (<code className="font-mono text-indigo-300">POST</code>)
-                and pull <code className="font-mono text-violet-300">Preferred Date</code> /{' '}
-                <code className="font-mono text-violet-300">Preferred Start Time</code> responses
-                from your linked Sheet (<code className="font-mono text-violet-300">GET</code>).
+                Paste an <strong className="text-zinc-200 font-medium">Apps Script Web App (<code className="font-mono text-indigo-300">/exec</code>)</strong> URL
+                to push games &amp; pull responses directly from your Form (no Sheet ID needed), or paste a{' '}
+                <strong className="text-zinc-200 font-medium">Google Sheet link</strong> (shared as &ldquo;Anyone with the link&rdquo;) to pull responses directly.
               </p>
               {lastSyncedAt && (
                 <p className="mt-1.5 text-xs text-emerald-400 font-mono tabular-nums">
@@ -261,10 +277,10 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-zinc-950/75 border border-white/[0.08] px-4 py-3">
                 <div>
                   <p className="text-xs font-medium text-zinc-200">
-                    Import Sheet Responses Now
+                    Import Form Responses Now
                   </p>
                   <p className="text-[11px] text-zinc-400">
-                    Pulls RSVPs, games, dates, and times from your linked Sheet.
+                    Pulls RSVPs, games, dates, and times into your dashboard.
                   </p>
                 </div>
                 <button
@@ -283,6 +299,35 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
               </div>
             )}
 
+            {syncSuccessMsg && (
+              <div
+                className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 text-xs text-emerald-300"
+                role="status"
+              >
+                {syncSuccessMsg}
+              </div>
+            )}
+
+            {error && (
+              <div
+                className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-3 text-xs text-rose-200 space-y-2"
+                role="alert"
+              >
+                <p className="leading-relaxed">{error}</p>
+                {syncUrlDraft.trim() && isValidHttpUrl(syncUrlDraft) && (
+                  <a
+                    href={syncUrlDraft.trim()}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-rose-300 underline underline-offset-2 hover:text-white"
+                  >
+                    <span>Test this URL in a new tab</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
+
             {/* Collapsible Apps Script Example */}
             <div>
               <button
@@ -296,7 +341,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                   <ChevronDown className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  {showScript ? 'Hide' : 'Show'} optional Apps Script template
+                  {showScript ? 'Hide' : 'Show'} Apps Script template (works directly with your Form)
                 </span>
               </button>
 
@@ -304,12 +349,12 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                 <div className="mt-2.5 rounded-xl bg-zinc-950 border border-white/[0.08] p-3.5">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
                     <span className="text-xs text-zinc-400">
-                      Deploy as Web App (Execute as: Me · Access: Anyone)
+                      Deploy → Manage deployments → Edit → New version (Access: Anyone)
                     </span>
                     <button
                       type="button"
                       onClick={handleCopySnippet}
-                      className="inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 cursor-pointer shrink-0"
                     >
                       {copiedScript ? (
                         <>
@@ -331,12 +376,6 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
               )}
             </div>
           </div>
-
-          {error && (
-            <p className="text-xs text-rose-400" role="alert">
-              {error}
-            </p>
-          )}
 
           {/* Footer Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-white/[0.08]">

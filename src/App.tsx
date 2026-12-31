@@ -20,6 +20,7 @@ import {
 } from './types';
 import { buildDiscordSummary } from './utils/discordSummary';
 import {
+  extractGoogleSheetCsvUrl,
   fetchResponsesFromGoogleSheet,
   syncGamesToGoogleForm,
 } from './utils/formSync';
@@ -67,9 +68,10 @@ export default function App() {
     (title: string, variant: ToastMessage['variant'], description?: string) => {
       const id = createId('toast');
       setToasts((prev) => [...prev.slice(-3), { id, title, variant, description }]);
+      const duration = variant === 'error' ? 7500 : 3600;
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, duration);
     },
     []
   );
@@ -117,11 +119,14 @@ export default function App() {
   );
 
   const handleSyncResponses = useCallback(
-    async (syncUrlOverride?: string, silentIfEmpty = false) => {
+    async (
+      syncUrlOverride?: string,
+      silentIfEmpty = false
+    ): Promise<{ ok: boolean; error?: string; count?: number }> => {
       const targetUrl = (syncUrlOverride ?? state.syncUrl).trim();
       if (!targetUrl) {
         setSyncModalOpen(true);
-        return;
+        return { ok: false, error: 'No sync URL configured.' };
       }
 
       setSyncingResponses(true);
@@ -130,7 +135,7 @@ export default function App() {
 
       if (!result.ok) {
         pushToast('Response Sync Failed', 'error', result.error);
-        return;
+        return { ok: false, error: result.error };
       }
 
       // Replace roster strictly with the live responses pulled from the Sheet
@@ -198,7 +203,7 @@ export default function App() {
           pushToast(
             'No responses yet',
             'info',
-            'The linked Sheet currently has 0 submitted responses.'
+            'Your linked Form/Sheet currently has 0 submitted responses.'
           );
         }
       } else {
@@ -210,6 +215,8 @@ export default function App() {
           } from Google Form.`
         );
       }
+
+      return { ok: true, count: syncedParticipants.length };
     },
     [pushToast, state.syncUrl]
   );
@@ -288,11 +295,13 @@ export default function App() {
       return;
     }
     if (syncFormNow && syncUrl) {
-      void triggerFormSync(
-        syncUrl,
-        state.games.map((g) => g.name)
-      );
-      void handleSyncResponses(syncUrl, true);
+      if (!extractGoogleSheetCsvUrl(syncUrl)) {
+        void triggerFormSync(
+          syncUrl,
+          state.games.map((g) => g.name)
+        );
+      }
+      void handleSyncResponses(syncUrl, false);
     } else {
       pushToast('Google Form linked ✓', 'success');
     }
@@ -320,7 +329,7 @@ export default function App() {
 
     setState((prev) => ({ ...prev, games: nextGames }));
 
-    if (state.syncUrl.trim()) {
+    if (state.syncUrl.trim() && !extractGoogleSheetCsvUrl(state.syncUrl)) {
       void triggerFormSync(
         state.syncUrl,
         nextGames.map((g) => g.name)
@@ -343,7 +352,7 @@ export default function App() {
     const nextGames = state.games.filter((g) => g.id !== id);
     setState((prev) => ({ ...prev, games: nextGames }));
 
-    if (state.syncUrl.trim()) {
+    if (state.syncUrl.trim() && !extractGoogleSheetCsvUrl(state.syncUrl)) {
       void triggerFormSync(
         state.syncUrl,
         nextGames.map((g) => g.name)
