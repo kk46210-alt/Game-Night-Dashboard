@@ -1,24 +1,14 @@
 import { DashboardState } from '../types';
 import { computePollStandings } from './pollHelpers';
 import {
-  computeScheduleSummary,
-  formatDayShort,
-  formatTimeDisplay,
+  computeChosenSchedules,
+  formatParticipantDateTime,
 } from './scheduleStats';
-
-function formatParticipantSchedule(day?: string, time?: string): string {
-  const shortDay = formatDayShort(day);
-  const formattedTime = formatTimeDisplay(time);
-  if (shortDay && formattedTime) return ` [${shortDay} · ${formattedTime}]`;
-  if (shortDay) return ` [${shortDay}]`;
-  if (formattedTime) return ` [${formattedTime}]`;
-  return '';
-}
 
 export function buildDiscordSummary(state: DashboardState): string {
   const { sortedGames, totalVotes, leaders, isTie, maxVotes, leaderPercentage } =
     computePollStandings(state.games);
-  const schedule = computeScheduleSummary(state.participants);
+  const schedules = computeChosenSchedules(state.participants);
 
   const attending = state.participants.filter((p) => p.status === 'attending');
   const interested = state.participants.filter((p) => p.status === 'interested');
@@ -27,29 +17,27 @@ export function buildDiscordSummary(state: DashboardState): string {
 
   lines.push(`# ${state.eventTitle}`);
   lines.push(`**When:** ${state.eventDateTime}`);
-
-  if (schedule.medianDay || schedule.medianTimeFormatted) {
-    const scheduleParts = [
-      schedule.medianDay,
-      schedule.medianTimeFormatted,
-    ].filter(Boolean);
-    const extraParts: string[] = [];
-    if (
-      schedule.mostPopularDay &&
-      schedule.medianDay &&
-      schedule.mostPopularDay !== schedule.medianDay
-    ) {
-      extraParts.push(`Most voted day: ${schedule.mostPopularDay}`);
-    }
-    extraParts.push(
-      `Based on ${schedule.responseCount} ${schedule.responseCount === 1 ? 'response' : 'responses'}`
-    );
-    lines.push(
-      `**Median Schedule:** ${scheduleParts.join(' at ')} *(${extraParts.join(' · ')})*`
-    );
+  if (state.googleFormUrl.trim()) {
+    lines.push(`**RSVP & Poll Form:** ${state.googleFormUrl.trim()}`);
   }
-
   lines.push('');
+
+  if (schedules.slots.length > 0) {
+    if (schedules.unanimousSlot) {
+      lines.push(
+        `**Date & Time Everyone Picked:** ${schedules.unanimousSlot.fullLabel} (${schedules.unanimousSlot.count}/${schedules.totalRespondentsWithSchedule})`
+      );
+    } else {
+      lines.push('### Chosen Dates & Times');
+      schedules.slots.forEach((slot) => {
+        const who = slot.participants.map((p) => p.username).join(', ');
+        lines.push(
+          `- **${slot.fullLabel}** — ${slot.count}/${schedules.totalRespondentsWithSchedule} (${who})`
+        );
+      });
+    }
+    lines.push('');
+  }
 
   if (leaders.length === 0) {
     lines.push('**Current Poll Leader:** No votes cast yet');
@@ -65,7 +53,9 @@ export function buildDiscordSummary(state: DashboardState): string {
   }
 
   lines.push('');
-  lines.push(`### Game Poll Standings (${totalVotes} total ${totalVotes === 1 ? 'vote' : 'votes'})`);
+  lines.push(
+    `### Game Poll Standings (${totalVotes} total ${totalVotes === 1 ? 'vote' : 'votes'})`
+  );
   if (sortedGames.length === 0) {
     lines.push('- No games added to the poll yet.');
   } else {
@@ -84,8 +74,13 @@ export function buildDiscordSummary(state: DashboardState): string {
     lines.push('- None confirmed yet');
   } else {
     attending.forEach((p) => {
+      const sched = formatParticipantDateTime(
+        p.preferredDate,
+        p.preferredTime,
+        p.preferredDay
+      );
+      const schedText = sched ? ` [${sched}]` : '';
       const gameList = p.games.length > 0 ? ` — ${p.games.join(', ')}` : '';
-      const schedText = formatParticipantSchedule(p.preferredDay, p.preferredTime);
       const noteText = p.notes.trim() ? ` _(${p.notes.trim()})_` : '';
       lines.push(`- **${p.username}**${schedText}${gameList}${noteText}`);
     });
@@ -97,8 +92,13 @@ export function buildDiscordSummary(state: DashboardState): string {
     lines.push('- None listed');
   } else {
     interested.forEach((p) => {
+      const sched = formatParticipantDateTime(
+        p.preferredDate,
+        p.preferredTime,
+        p.preferredDay
+      );
+      const schedText = sched ? ` [${sched}]` : '';
       const gameList = p.games.length > 0 ? ` — ${p.games.join(', ')}` : '';
-      const schedText = formatParticipantSchedule(p.preferredDay, p.preferredTime);
       const noteText = p.notes.trim() ? ` _(${p.notes.trim()})_` : '';
       lines.push(`- **${p.username}**${schedText}${gameList}${noteText}`);
     });

@@ -68,9 +68,15 @@ export const PollSection: React.FC<PollSectionProps> = ({
             Game Night Poll
           </h2>
           <p className="mt-0.5 text-xs sm:text-sm text-zinc-400 tabular-nums">
-            <span>{games.length} suggested {games.length === 1 ? 'game' : 'games'}</span>
-            <span className="mx-1.5 text-zinc-600" aria-hidden="true">·</span>
-            <span>{totalVotes} total {totalVotes === 1 ? 'vote' : 'votes'}</span>
+            <span>
+              {games.length} suggested {games.length === 1 ? 'game' : 'games'}
+            </span>
+            <span className="mx-1.5 text-zinc-600" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              {totalVotes} total {totalVotes === 1 ? 'vote' : 'votes'}
+            </span>
           </p>
         </div>
 
@@ -84,7 +90,11 @@ export const PollSection: React.FC<PollSectionProps> = ({
           )}
           {syncState.status === 'synced' && (
             <span
-              title={syncState.lastSyncedAt ? `Last synced at ${syncState.lastSyncedAt}` : undefined}
+              title={
+                syncState.lastSyncedAt
+                  ? `Last synced at ${syncState.lastSyncedAt}`
+                  : undefined
+              }
               className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/25 px-3 py-1 text-xs font-medium text-emerald-300 whitespace-nowrap"
             >
               <Check className="h-3.5 w-3.5 shrink-0" />
@@ -102,7 +112,7 @@ export const PollSection: React.FC<PollSectionProps> = ({
           )}
           {syncState.status === 'idle' && syncUrl.trim().length > 0 && (
             <span className="text-xs text-zinc-400 whitespace-nowrap">
-              Google Form auto-sync ready
+              Auto-sync ready
             </span>
           )}
 
@@ -202,7 +212,7 @@ export const PollSection: React.FC<PollSectionProps> = ({
           <div className="rounded-xl border border-dashed border-white/[0.1] bg-zinc-950/40 px-6 py-10 text-center">
             <p className="text-sm font-medium text-zinc-300">No games in the poll yet</p>
             <p className="mt-1 text-xs text-zinc-500">
-              Add your first suggested game above to kick off voting and sync with your Google Form.
+              Add your first suggested game above to kick off voting.
             </p>
           </div>
         ) : (

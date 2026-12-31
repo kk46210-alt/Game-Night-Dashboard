@@ -11,13 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import { Participant, RsvpStatus } from '../types';
-import { formatDayShort, formatTimeDisplay } from '../utils/scheduleStats';
+import { formatParticipantDateTime } from '../utils/scheduleStats';
 
 type FilterTab = 'all' | RsvpStatus;
 
 interface ParticipantsRosterProps {
   participants: Participant[];
   syncingResponses: boolean;
+  hasLinkedForm: boolean;
   onToggleStatus: (id: string) => void;
   onAddClick: () => void;
   onEditClick: (participant: Participant) => void;
@@ -35,18 +36,10 @@ function getInitials(username: string): string {
   return cleaned.slice(0, 2).toUpperCase();
 }
 
-function formatPreferredSchedule(day?: string, time?: string): string | null {
-  const shortDay = formatDayShort(day);
-  const formattedTime = formatTimeDisplay(time);
-  if (shortDay && formattedTime) return `${shortDay} · ${formattedTime}`;
-  if (shortDay) return shortDay;
-  if (formattedTime) return formattedTime;
-  return null;
-}
-
 export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
   participants,
   syncingResponses,
+  hasLinkedForm,
   onToggleStatus,
   onAddClick,
   onEditClick,
@@ -74,9 +67,10 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
       const inUsername = p.username.toLowerCase().includes(query);
       const inGames = p.games.some((g) => g.toLowerCase().includes(query));
       const inNotes = p.notes.toLowerCase().includes(query);
-      const inDay = (p.preferredDay ?? '').toLowerCase().includes(query);
-      const inTime = (formatTimeDisplay(p.preferredTime) ?? '').toLowerCase().includes(query);
-      return inUsername || inGames || inNotes || inDay || inTime;
+      const scheduleLabel =
+        formatParticipantDateTime(p.preferredDate, p.preferredTime, p.preferredDay) ?? '';
+      const inSchedule = scheduleLabel.toLowerCase().includes(query);
+      return inUsername || inGames || inNotes || inSchedule;
     });
   }, [participants, searchQuery, statusFilter]);
 
@@ -113,7 +107,13 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
             ) : (
               <Download className="h-4 w-4 text-indigo-400 shrink-0" />
             )}
-            <span>{syncingResponses ? 'Syncing…' : 'Sync Responses'}</span>
+            <span>
+              {syncingResponses
+                ? 'Syncing…'
+                : hasLinkedForm
+                ? 'Sync Responses'
+                : 'Sync Responses'}
+            </span>
           </button>
 
           <button
@@ -139,8 +139,8 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by username, game, or preferred day..."
-            aria-label="Search participants by username, game, or preferred day"
+            placeholder="Search by username, game, or date/time..."
+            aria-label="Search participants by username, game, or date and time"
             className="h-10 w-full rounded-lg bg-zinc-950/80 border border-white/[0.1] pl-10 pr-9 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
           />
           {searchQuery && (
@@ -203,18 +203,34 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
       <div className="mt-5">
         {participants.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/[0.1] bg-zinc-950/40 px-6 py-12 text-center">
-            <p className="text-sm font-medium text-zinc-300">No participants logged yet</p>
+            <p className="text-sm font-medium text-zinc-300">No responses synced yet</p>
             <p className="mt-1 text-xs text-zinc-500">
-              Add Discord members as they RSVP to track attendance, preferred times, and game picks.
+              Pull submissions directly from your Google Form&apos;s response Sheet to populate the
+              roster and chosen dates &amp; times.
             </p>
-            <button
-              type="button"
-              onClick={onAddClick}
-              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 text-xs font-medium text-white hover:bg-indigo-500 transition-colors cursor-pointer"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              <span>Add First Participant</span>
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={onSyncResponses}
+                disabled={syncingResponses}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {syncingResponses ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>{syncingResponses ? 'Syncing…' : 'Sync Responses'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onAddClick}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-800 border border-white/[0.1] px-4 text-xs font-medium text-zinc-200 hover:bg-zinc-700 transition-colors cursor-pointer"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Add Manually</span>
+              </button>
+            </div>
           </div>
         ) : filteredParticipants.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/[0.1] bg-zinc-950/40 px-6 py-10 text-center">
@@ -243,7 +259,7 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
                   <tr className="border-b border-white/[0.08] text-xs font-medium text-zinc-400">
                     <th className="py-3 pr-4 font-medium">Discord Username</th>
                     <th className="py-3 px-4 font-medium">Status</th>
-                    <th className="py-3 px-4 font-medium">Preferred Time</th>
+                    <th className="py-3 px-4 font-medium">Preferred Date &amp; Time</th>
                     <th className="py-3 px-4 font-medium">Chosen / Suggested Games</th>
                     <th className="py-3 px-4 font-medium">Notes</th>
                     <th className="py-3 pl-4 text-right font-medium">Actions</th>
@@ -252,9 +268,10 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
                 <tbody className="divide-y divide-white/[0.06] text-sm">
                   {filteredParticipants.map((participant) => {
                     const isAttending = participant.status === 'attending';
-                    const scheduleText = formatPreferredSchedule(
-                      participant.preferredDay,
-                      participant.preferredTime
+                    const scheduleText = formatParticipantDateTime(
+                      participant.preferredDate,
+                      participant.preferredTime,
+                      participant.preferredDay
                     );
 
                     return (
@@ -371,9 +388,10 @@ export const ParticipantsRoster: React.FC<ParticipantsRosterProps> = ({
             <ul className="md:hidden divide-y divide-white/[0.08] border-t border-white/[0.08]">
               {filteredParticipants.map((participant) => {
                 const isAttending = participant.status === 'attending';
-                const scheduleText = formatPreferredSchedule(
-                  participant.preferredDay,
-                  participant.preferredTime
+                const scheduleText = formatParticipantDateTime(
+                  participant.preferredDate,
+                  participant.preferredTime,
+                  participant.preferredDay
                 );
 
                 return (

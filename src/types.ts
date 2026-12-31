@@ -13,8 +13,9 @@ export interface Participant {
   status: RsvpStatus;
   games: string[];
   notes: string;
-  preferredDay?: string;
-  preferredTime?: string;
+  preferredDate?: string; // YYYY-MM-DD (or freeform date text)
+  preferredDay?: string;  // Legacy weekday fallback
+  preferredTime?: string; // HH:MM or 12-hour time string
 }
 
 export interface DashboardState {
@@ -22,6 +23,7 @@ export interface DashboardState {
   eventDateTime: string;
   games: PollGame[];
   participants: Participant[];
+  googleFormUrl: string;
   syncUrl: string;
 }
 

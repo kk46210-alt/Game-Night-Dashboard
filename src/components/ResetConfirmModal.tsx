@@ -9,14 +9,12 @@ interface ResetConfirmModalProps {
     resetVotes: boolean;
     clearGames: boolean;
   }) => void;
-  onRestoreSampleData: () => void;
 }
 
 export const ResetConfirmModal: React.FC<ResetConfirmModalProps> = ({
   isOpen,
   onClose,
   onConfirmReset,
-  onRestoreSampleData,
 }) => {
   const [clearParticipants, setClearParticipants] = useState(true);
   const [resetVotes, setResetVotes] = useState(true);
@@ -95,7 +93,7 @@ export const ResetConfirmModal: React.FC<ResetConfirmModalProps> = ({
                 Clear participants roster
               </span>
               <span className="block text-xs text-zinc-500">
-                Removes all Attending and Interested RSVPs.
+                Removes all Attending and Interested RSVPs locally.
               </span>
             </div>
           </label>
@@ -133,49 +131,36 @@ export const ResetConfirmModal: React.FC<ResetConfirmModalProps> = ({
                 Remove all poll games
               </span>
               <span className="block text-xs text-zinc-500">
-                Empties the game poll completely for a brand-new list.
+                Empties the local game poll for a brand-new list.
               </span>
             </div>
           </label>
         </div>
 
         <p className="mt-4 text-xs text-zinc-500">
-          Your saved Google Form Sync URL will stay configured.
+          Your linked Google Form URL and Sync URL will stay saved.
         </p>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-white/[0.08]">
+        <div className="mt-5 flex items-center justify-end gap-2 pt-4 border-t border-white/[0.08]">
           <button
             type="button"
+            onClick={onClose}
+            className="inline-flex h-10 items-center rounded-lg bg-zinc-800 border border-white/[0.08] px-4 text-sm font-medium text-zinc-300 hover:bg-zinc-700 transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={nothingSelected}
             onClick={() => {
-              onRestoreSampleData();
+              onConfirmReset({ clearParticipants, resetVotes, clearGames });
               onClose();
             }}
-            className="text-xs font-medium text-zinc-400 hover:text-indigo-300 transition-colors cursor-pointer"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
-            Load sample data
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset Now</span>
           </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-10 items-center rounded-lg bg-zinc-800 border border-white/[0.08] px-4 text-sm font-medium text-zinc-300 hover:bg-zinc-700 transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={nothingSelected}
-              onClick={() => {
-                onConfirmReset({ clearParticipants, resetVotes, clearGames });
-                onClose();
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Reset Now</span>
-            </button>
-          </div>
         </div>
       </div>
     </div>

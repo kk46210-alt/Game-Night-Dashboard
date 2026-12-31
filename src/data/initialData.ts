@@ -1,76 +1,40 @@
 import { DashboardState } from '../types';
 
-export const STORAGE_KEY = 'game-night-dashboard:v1';
+export const STORAGE_KEY = 'game-night-dashboard:v3';
 
-export function createSampleState(): DashboardState {
+const LEGACY_FILLER_IDS = new Set([
+  'part-1',
+  'part-2',
+  'part-3',
+  'part-4',
+  'part-5',
+  'part-6',
+]);
+
+const LEGACY_FILLER_USERNAMES = new Set([
+  'kieran.gg',
+  'mira_val',
+  'devon.exe',
+  'tessa_k',
+  'marcus_d',
+  'nora.plays',
+]);
+
+export function createInitialState(): DashboardState {
   const baseTime = 1735600000000;
   return {
     eventTitle: 'Friday Game Night',
-    eventDateTime: 'Fri, Jan 2 · 8:00 PM EST',
+    eventDateTime: 'Date & time TBD',
+    googleFormUrl: '',
     syncUrl: '',
     games: [
-      { id: 'game-jackbox', name: 'Jackbox Party Pack 10', votes: 5, createdAt: baseTime + 1 },
-      { id: 'game-lethal', name: 'Lethal Company', votes: 4, createdAt: baseTime + 2 },
-      { id: 'game-helldivers', name: 'Helldivers 2', votes: 3, createdAt: baseTime + 3 },
-      { id: 'game-gartic', name: 'Gartic Phone', votes: 2, createdAt: baseTime + 4 },
-      { id: 'game-overcooked', name: 'Overcooked! All You Can Eat', votes: 1, createdAt: baseTime + 5 },
+      { id: 'game-jackbox', name: 'Jackbox Party Pack 10', votes: 0, createdAt: baseTime + 1 },
+      { id: 'game-lethal', name: 'Lethal Company', votes: 0, createdAt: baseTime + 2 },
+      { id: 'game-helldivers', name: 'Helldivers 2', votes: 0, createdAt: baseTime + 3 },
+      { id: 'game-gartic', name: 'Gartic Phone', votes: 0, createdAt: baseTime + 4 },
+      { id: 'game-overcooked', name: 'Overcooked! All You Can Eat', votes: 0, createdAt: baseTime + 5 },
     ],
-    participants: [
-      {
-        id: 'part-1',
-        username: 'kieran.gg',
-        status: 'attending',
-        games: ['Jackbox Party Pack 10', 'Lethal Company'],
-        notes: 'PC · Hosting the lobby & streaming to VC',
-        preferredDay: 'Friday',
-        preferredTime: '20:00',
-      },
-      {
-        id: 'part-2',
-        username: 'mira_val',
-        status: 'attending',
-        games: ['Lethal Company', 'Helldivers 2'],
-        notes: 'Steam · Ready right at 8:00 PM',
-        preferredDay: 'Saturday',
-        preferredTime: '20:30',
-      },
-      {
-        id: 'part-3',
-        username: 'devon.exe',
-        status: 'attending',
-        games: ['Jackbox Party Pack 10', 'Gartic Phone'],
-        notes: 'Browser + Discord VC',
-        preferredDay: 'Friday',
-        preferredTime: '20:00',
-      },
-      {
-        id: 'part-4',
-        username: 'tessa_k',
-        status: 'attending',
-        games: ['Jackbox Party Pack 10', 'Overcooked! All You Can Eat'],
-        notes: 'PS5 crossplay or Jackbox on mobile',
-        preferredDay: 'Saturday',
-        preferredTime: '19:30',
-      },
-      {
-        id: 'part-5',
-        username: 'marcus_d',
-        status: 'interested',
-        games: ['Helldivers 2', 'Lethal Company'],
-        notes: 'Might join 20 mins late after dinner',
-        preferredDay: 'Thursday',
-        preferredTime: '21:00',
-      },
-      {
-        id: 'part-6',
-        username: 'nora.plays',
-        status: 'interested',
-        games: ['Gartic Phone', 'Jackbox Party Pack 10'],
-        notes: 'Depends on evening shift wrap-up',
-        preferredDay: 'Saturday',
-        preferredTime: '20:30',
-      },
-    ],
+    participants: [],
   };
 }
 
@@ -78,11 +42,33 @@ export function loadDashboardState(): DashboardState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return createSampleState();
+      return createInitialState();
     }
     const parsed = JSON.parse(raw) as Partial<DashboardState>;
-    const fallback = createSampleState();
-    const sampleById = new Map(fallback.participants.map((p) => [p.id, p]));
+    const fallback = createInitialState();
+
+    const cleanedParticipants = Array.isArray(parsed.participants)
+      ? parsed.participants
+          .filter(
+            (p): p is DashboardState['participants'][number] =>
+              Boolean(p) &&
+              typeof p.id === 'string' &&
+              typeof p.username === 'string' &&
+              (p.status === 'attending' || p.status === 'interested') &&
+              Array.isArray(p.games) &&
+              // Automatically strip previously seeded filler participants
+              !(
+                LEGACY_FILLER_IDS.has(p.id) &&
+                LEGACY_FILLER_USERNAMES.has(p.username.trim().toLowerCase())
+              )
+          )
+          .map((p) => ({
+            ...p,
+            preferredDate: typeof p.preferredDate === 'string' ? p.preferredDate : '',
+            preferredDay: typeof p.preferredDay === 'string' ? p.preferredDay : '',
+            preferredTime: typeof p.preferredTime === 'string' ? p.preferredTime : '',
+          }))
+      : [];
 
     return {
       eventTitle:
@@ -93,6 +79,8 @@ export function loadDashboardState(): DashboardState {
         typeof parsed.eventDateTime === 'string' && parsed.eventDateTime.trim().length > 0
           ? parsed.eventDateTime
           : fallback.eventDateTime,
+      googleFormUrl:
+        typeof parsed.googleFormUrl === 'string' ? parsed.googleFormUrl : '',
       syncUrl: typeof parsed.syncUrl === 'string' ? parsed.syncUrl : '',
       games: Array.isArray(parsed.games)
         ? parsed.games.filter(
@@ -103,42 +91,10 @@ export function loadDashboardState(): DashboardState {
               typeof g.votes === 'number'
           )
         : fallback.games,
-      participants: Array.isArray(parsed.participants)
-        ? parsed.participants
-            .filter(
-              (p): p is DashboardState['participants'][number] =>
-                Boolean(p) &&
-                typeof p.id === 'string' &&
-                typeof p.username === 'string' &&
-                (p.status === 'attending' || p.status === 'interested') &&
-                Array.isArray(p.games)
-            )
-            .map((p) => {
-              const sampleMatch = sampleById.get(p.id);
-              const needsScheduleHydration =
-                p.preferredDay === undefined &&
-                p.preferredTime === undefined &&
-                sampleMatch;
-              return {
-                ...p,
-                preferredDay:
-                  typeof p.preferredDay === 'string'
-                    ? p.preferredDay
-                    : needsScheduleHydration
-                    ? sampleMatch.preferredDay
-                    : '',
-                preferredTime:
-                  typeof p.preferredTime === 'string'
-                    ? p.preferredTime
-                    : needsScheduleHydration
-                    ? sampleMatch.preferredTime
-                    : '',
-              };
-            })
-        : fallback.participants,
+      participants: cleanedParticipants,
     };
   } catch {
-    return createSampleState();
+    return createInitialState();
   }
 }
 

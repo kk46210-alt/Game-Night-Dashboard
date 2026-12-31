@@ -1,11 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, CheckCircle2, Clock, Plus, X } from 'lucide-react';
 import { Participant, PollGame, RsvpStatus } from '../types';
-import {
-  DAYS_OF_WEEK,
-  normalizeDay,
-  toTimeInputValue,
-} from '../utils/scheduleStats';
+import { toDateInputValue, toTimeInputValue } from '../utils/scheduleStats';
 
 interface ParticipantModalProps {
   isOpen: boolean;
@@ -18,7 +14,7 @@ interface ParticipantModalProps {
     status: RsvpStatus;
     games: string[];
     notes: string;
-    preferredDay: string;
+    preferredDate: string;
     preferredTime: string;
   }) => void;
 }
@@ -34,7 +30,7 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
   const [status, setStatus] = useState<RsvpStatus>('attending');
   const [selectedGames, setSelectedGames] = useState<string[]>([]);
   const [customGame, setCustomGame] = useState('');
-  const [preferredDay, setPreferredDay] = useState('');
+  const [preferredDate, setPreferredDate] = useState('');
   const [preferredTime, setPreferredTime] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -45,14 +41,14 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
       setUsername(participant.username);
       setStatus(participant.status);
       setSelectedGames(participant.games);
-      setPreferredDay(normalizeDay(participant.preferredDay) ?? '');
+      setPreferredDate(toDateInputValue(participant.preferredDate));
       setPreferredTime(toTimeInputValue(participant.preferredTime));
       setNotes(participant.notes);
     } else {
       setUsername('');
       setStatus('attending');
       setSelectedGames([]);
-      setPreferredDay('');
+      setPreferredDate('');
       setPreferredTime('');
       setNotes('');
     }
@@ -109,7 +105,7 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
       return;
     }
 
-    let finalGames = [...selectedGames];
+    const finalGames = [...selectedGames];
     const pendingCustom = customGame.trim();
     if (
       pendingCustom &&
@@ -124,7 +120,7 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
       status,
       games: finalGames,
       notes: notes.trim(),
-      preferredDay: preferredDay.trim(),
+      preferredDate: preferredDate.trim(),
       preferredTime: preferredTime.trim(),
     });
     onClose();
@@ -219,28 +215,22 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
             </div>
           </div>
 
-          {/* Preferred Day & Start Time */}
+          {/* Preferred Date & Start Time */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
-                htmlFor="participant-preferred-day"
+                htmlFor="participant-preferred-date"
                 className="block text-xs font-medium text-zinc-300"
               >
-                Preferred Day <span className="text-zinc-500 font-normal">(optional)</span>
+                Preferred Date <span className="text-zinc-500 font-normal">(optional)</span>
               </label>
-              <select
-                id="participant-preferred-day"
-                value={preferredDay}
-                onChange={(e) => setPreferredDay(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-lg bg-zinc-950 border border-white/[0.1] px-3 text-sm text-zinc-100 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-              >
-                <option value="">No preference</option>
-                {DAYS_OF_WEEK.map((day) => (
-                  <option key={day} value={day}>
-                    {day}
-                  </option>
-                ))}
-              </select>
+              <input
+                id="participant-preferred-date"
+                type="date"
+                value={preferredDate}
+                onChange={(e) => setPreferredDate(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg bg-zinc-950 border border-white/[0.1] px-3 text-sm font-mono text-zinc-100 tabular-nums focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
             </div>
 
             <div>

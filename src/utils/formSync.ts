@@ -1,16 +1,17 @@
 import { RsvpStatus } from '../types';
-import { normalizeDay, toTimeInputValue } from './scheduleStats';
+import { normalizeDay, toDateInputValue, toTimeInputValue } from './scheduleStats';
 
 export interface ImportedParticipant {
   username: string;
   status: RsvpStatus;
   games: string[];
   notes: string;
+  preferredDate: string;
   preferredDay: string;
   preferredTime: string;
 }
 
-export function isValidWebAppUrl(rawUrl: string): boolean {
+export function isValidHttpUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
   try {
@@ -26,7 +27,7 @@ export async function syncGamesToGoogleForm(
   gameNames: string[]
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const trimmed = webAppUrl.trim();
-  if (!isValidWebAppUrl(trimmed)) {
+  if (!isValidHttpUrl(trimmed)) {
     return { ok: false, error: 'Please enter a valid http(s) Web App URL.' };
   }
 
@@ -57,7 +58,12 @@ function findFieldValue(
     const exact = entries.find(
       ([key]) => key.trim().toLowerCase() === normalizedCandidate
     );
-    if (exact && exact[1] !== undefined && exact[1] !== null && String(exact[1]).trim() !== '') {
+    if (
+      exact &&
+      exact[1] !== undefined &&
+      exact[1] !== null &&
+      String(exact[1]).trim() !== ''
+    ) {
       return exact[1];
     }
   }
@@ -66,7 +72,12 @@ function findFieldValue(
     const partial = entries.find(([key]) =>
       key.trim().toLowerCase().includes(normalizedCandidate)
     );
-    if (partial && partial[1] !== undefined && partial[1] !== null && String(partial[1]).trim() !== '') {
+    if (
+      partial &&
+      partial[1] !== undefined &&
+      partial[1] !== null &&
+      String(partial[1]).trim() !== ''
+    ) {
       return partial[1];
     }
   }
@@ -104,7 +115,7 @@ export async function fetchResponsesFromGoogleSheet(
   | { ok: false; error: string }
 > {
   const trimmed = webAppUrl.trim();
-  if (!isValidWebAppUrl(trimmed)) {
+  if (!isValidHttpUrl(trimmed)) {
     return { ok: false, error: 'Please enter a valid http(s) Web App URL.' };
   }
 
@@ -117,7 +128,7 @@ export async function fetchResponsesFromGoogleSheet(
     if (!response.ok) {
       return {
         ok: false,
-        error: `Endpoint returned HTTP ${response.status}. Check Web App deployment permissions.`,
+        error: `Endpoint returned HTTP ${response.status}. Check Web App deployment access.`,
       };
     }
 
@@ -163,6 +174,12 @@ export async function fetchResponsesFromGoogleSheet(
         'Games',
         'Game',
       ]);
+      const rawDate = findFieldValue(row, [
+        'Preferred Date',
+        'Best Date',
+        'preferredDate',
+        'Date',
+      ]);
       const rawDay = findFieldValue(row, [
         'Preferred Day',
         'Best Day',
@@ -183,6 +200,8 @@ export async function fetchResponsesFromGoogleSheet(
         'Platform',
       ]);
 
+      const rawDateStr = String(rawDate ?? '').trim();
+      const parsedDate = toDateInputValue(rawDateStr) || rawDateStr;
       const parsedDay = normalizeDay(String(rawDay ?? '')) ?? String(rawDay ?? '').trim();
       const rawTimeStr = String(rawTime ?? '').trim();
       const normalizedTime = toTimeInputValue(rawTimeStr) || rawTimeStr;
@@ -192,6 +211,7 @@ export async function fetchResponsesFromGoogleSheet(
         status: parseStatus(rawStatus),
         games: parseGames(rawGames),
         notes: String(rawNotes ?? '').trim(),
+        preferredDate: parsedDate,
         preferredDay: parsedDay,
         preferredTime: normalizedTime,
       });
@@ -202,7 +222,7 @@ export async function fetchResponsesFromGoogleSheet(
     const message =
       err instanceof Error
         ? err.message
-        : 'Unable to fetch responses. Ensure doGet() is deployed with access set to Anyone.';
+        : 'Unable to fetch responses. Ensure your Apps Script Web App is deployed with access set to Anyone.';
     return { ok: false, error: message };
   }
 }
@@ -236,8 +256,14 @@ function doGet() {
     var entry = {};
     headers.forEach(function (header, idx) {
       var val = row[idx];
-      entry[String(header).trim()] =
-        val instanceof Date ? Utilities.formatDate(val, Session.getScriptTimeZone(), 'HH:mm') : val;
+      if (val instanceof Date) {
+        var h = String(header).toLowerCase();
+        entry[String(header).trim()] = h.indexOf('time') !== -1
+          ? Utilities.formatDate(val, Session.getScriptTimeZone(), 'HH:mm')
+          : Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      } else {
+        entry[String(header).trim()] = val;
+      }
     });
     return entry;
   });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Participant, PollGame } from '../types';
 import { computePollStandings } from '../utils/pollHelpers';
-import { computeScheduleSummary } from '../utils/scheduleStats';
+import { computeChosenSchedules } from '../utils/scheduleStats';
 
 interface OverviewStatsProps {
   participants: Participant[];
@@ -24,7 +24,7 @@ export const OverviewStats: React.FC<OverviewStatsProps> = ({
   const { totalVotes, leaders, isTie, maxVotes, leaderPercentage } =
     computePollStandings(games);
 
-  const schedule = computeScheduleSummary(participants);
+  const schedules = computeChosenSchedules(participants);
 
   let leaderHeadline = 'No votes yet';
   let leaderSubtext = games.length === 0 ? 'Add games to begin polling' : 'Cast votes below';
@@ -37,25 +37,29 @@ export const OverviewStats: React.FC<OverviewStatsProps> = ({
     leaderSubtext = `${leaders.length} games tied at ${maxVotes} ${maxVotes === 1 ? 'vote' : 'votes'}`;
   }
 
+  let scheduleKicker = 'Chosen Dates & Times';
   let scheduleHeadline = 'No times yet';
-  if (schedule.medianDayShort && schedule.medianTimeFormatted) {
-    scheduleHeadline = `${schedule.medianDayShort} · ${schedule.medianTimeFormatted}`;
-  } else if (schedule.medianDay) {
-    scheduleHeadline = schedule.medianDay;
-  } else if (schedule.medianTimeFormatted) {
-    scheduleHeadline = schedule.medianTimeFormatted;
+  let scheduleSubtext = 'Sync responses or add below';
+
+  if (schedules.unanimousSlot) {
+    scheduleKicker = 'Everyone Picked';
+    scheduleHeadline = schedules.unanimousSlot.fullLabel;
+    scheduleSubtext = `All ${schedules.totalRespondentsWithSchedule} ${
+      schedules.totalRespondentsWithSchedule === 1 ? 'response agrees' : 'responses agree'
+    }`;
+  } else if (schedules.topSlots.length === 1 && schedules.topSlots[0].count > 1) {
+    scheduleKicker = 'Top Chosen Time';
+    scheduleHeadline = schedules.topSlots[0].fullLabel;
+    scheduleSubtext = `${schedules.topSlots[0].count} of ${schedules.totalRespondentsWithSchedule} picked · ${schedules.slots.length} total slots`;
+  } else if (schedules.slots.length > 0) {
+    scheduleKicker = 'Chosen Dates & Times';
+    scheduleHeadline = `${schedules.slots.length} ${
+      schedules.slots.length === 1 ? 'slot' : 'slots'
+    } picked`;
+    scheduleSubtext = `Across ${schedules.totalRespondentsWithSchedule} ${
+      schedules.totalRespondentsWithSchedule === 1 ? 'response' : 'responses'
+    } · see list below`;
   }
-
-  const hasDifferentMostVotedDay = Boolean(
-    schedule.medianDay &&
-      schedule.mostPopularDay &&
-      schedule.mostPopularDay !== schedule.medianDay
-  );
-
-  const scheduleTooltip =
-    schedule.medianDay && schedule.medianTimeFormatted
-      ? `Median: ${schedule.medianDay} at ${schedule.medianTimeFormatted}`
-      : scheduleHeadline;
 
   return (
     <section
@@ -110,33 +114,32 @@ export const OverviewStats: React.FC<OverviewStatsProps> = ({
         </p>
       </div>
 
-      {/* Median Schedule / Best Time */}
-      <div className="rounded-xl bg-violet-950/25 border border-violet-400/25 p-4 sm:p-5 backdrop-blur-sm min-w-0 sm:col-span-2 lg:col-span-1">
-        <p className="text-xs font-medium text-violet-300">Median Schedule</p>
+      {/* Chosen Dates & Times Summary */}
+      <a
+        href="#chosen-schedules"
+        className={`block rounded-xl border p-4 sm:p-5 backdrop-blur-sm min-w-0 sm:col-span-2 lg:col-span-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+          schedules.unanimousSlot
+            ? 'bg-emerald-950/25 border-emerald-500/30 hover:border-emerald-400/50'
+            : 'bg-violet-950/25 border-violet-400/25 hover:border-violet-400/45'
+        }`}
+      >
         <p
-          title={scheduleTooltip}
+          className={`text-xs font-medium ${
+            schedules.unanimousSlot ? 'text-emerald-300' : 'text-violet-300'
+          }`}
+        >
+          {scheduleKicker}
+        </p>
+        <p
+          title={scheduleHeadline}
           className="mt-2 font-display text-lg xl:text-xl font-bold tracking-tight text-zinc-50 truncate leading-9 tabular-nums"
         >
           {scheduleHeadline}
         </p>
-        {schedule.responseCount === 0 ? (
-          <p className="mt-1.5 text-xs text-zinc-400">
-            Add preferred times below
-          </p>
-        ) : (
-          <div className="mt-1.5 space-y-0.5 text-xs text-zinc-400">
-            {hasDifferentMostVotedDay && (
-              <p className="truncate text-[11px] text-violet-200/85">
-                Median: {schedule.medianDay} · Most voted: {schedule.mostPopularDay}
-              </p>
-            )}
-            <p className="tabular-nums">
-              Based on {schedule.responseCount}{' '}
-              {schedule.responseCount === 1 ? 'response' : 'responses'}
-            </p>
-          </div>
-        )}
-      </div>
+        <p className="mt-1.5 text-xs text-zinc-400 truncate tabular-nums">
+          {scheduleSubtext}
+        </p>
+      </a>
     </section>
   );
 };

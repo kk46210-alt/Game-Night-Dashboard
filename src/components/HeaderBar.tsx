@@ -12,10 +12,10 @@ import {
 interface HeaderBarProps {
   eventTitle: string;
   eventDateTime: string;
-  hasSyncUrl: boolean;
+  hasLinkedForm: boolean;
   onUpdateTitle: (title: string) => void;
   onUpdateDateTime: (dateTime: string) => void;
-  onOpenSyncSettings: () => void;
+  onOpenFormSettings: () => void;
   onCopySummary: () => void;
   onOpenResetModal: () => void;
   justCopied: boolean;
@@ -24,10 +24,10 @@ interface HeaderBarProps {
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   eventTitle,
   eventDateTime,
-  hasSyncUrl,
+  hasLinkedForm,
   onUpdateTitle,
   onUpdateDateTime,
-  onOpenSyncSettings,
+  onOpenFormSettings,
   onCopySummary,
   onOpenResetModal,
   justCopied,
@@ -119,7 +119,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   type="button"
                   onClick={() => setEditingTitle(true)}
                   title="Click to edit event title"
-                  className="group inline-flex items-center gap-2 rounded-lg px-1.5 py-1 -ml-1.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 min-w-0"
+                  className="group inline-flex items-center gap-2 rounded-lg px-1.5 py-1 -ml-1.5 text-left transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 min-w-0 cursor-pointer"
                 >
                   <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-50 truncate">
                     {eventTitle}
@@ -153,7 +153,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 type="button"
                 onClick={() => setEditingDate(true)}
                 title="Click to edit date and time"
-                className="group inline-flex items-center gap-1.5 rounded-full bg-zinc-900/90 border border-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-400/40 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 whitespace-nowrap shrink-0"
+                className="group inline-flex items-center gap-1.5 rounded-full bg-zinc-900/90 border border-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-400/40 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Calendar className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
                 <span>{eventDateTime}</span>
@@ -166,15 +166,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={onOpenSyncSettings}
+              onClick={onOpenFormSettings}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-900 border border-white/[0.1] px-3.5 text-xs sm:text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-800 hover:border-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Link2 className="h-4 w-4 text-indigo-400 shrink-0" />
-              <span>Sync Settings</span>
-              {hasSyncUrl && (
+              <span>{hasLinkedForm ? 'Google Form' : 'Link Google Form'}</span>
+              {hasLinkedForm && (
                 <Check
                   className="h-3.5 w-3.5 text-emerald-400 shrink-0"
-                  aria-label="Sync URL configured"
+                  aria-label="Google Form linked"
                 />
               )}
             </button>

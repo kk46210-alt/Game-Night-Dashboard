@@ -5,43 +5,54 @@ import {
   ChevronUp,
   Copy,
   Download,
+  ExternalLink,
   Link2,
   Loader2,
   RefreshCw,
   X,
 } from 'lucide-react';
-import { APPS_SCRIPT_SNIPPET, isValidWebAppUrl } from '../utils/formSync';
+import { APPS_SCRIPT_SNIPPET, isValidHttpUrl } from '../utils/formSync';
 
 interface SyncSettingsModalProps {
   isOpen: boolean;
+  googleFormUrl: string;
   syncUrl: string;
   lastSyncedAt: string | null;
   syncingResponses: boolean;
   onClose: () => void;
-  onSaveUrl: (url: string, syncImmediately: boolean) => void;
-  onSyncResponses: (urlOverride?: string) => Promise<void>;
+  onSaveSettings: (
+    googleFormUrl: string,
+    syncUrl: string,
+    syncFormNow: boolean
+  ) => void;
+  onSyncResponses: (syncUrlOverride?: string) => Promise<void>;
 }
 
 export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   isOpen,
+  googleFormUrl,
   syncUrl,
   lastSyncedAt,
   syncingResponses,
   onClose,
-  onSaveUrl,
+  onSaveSettings,
   onSyncResponses,
 }) => {
-  const [urlDraft, setUrlDraft] = useState(syncUrl);
+  const [formUrlDraft, setFormUrlDraft] = useState(googleFormUrl);
+  const [syncUrlDraft, setSyncUrlDraft] = useState(syncUrl);
   const [error, setError] = useState<string | null>(null);
   const [showScript, setShowScript] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [copiedFormLink, setCopiedFormLink] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
-    setUrlDraft(syncUrl);
+    setFormUrlDraft(googleFormUrl);
+    setSyncUrlDraft(syncUrl);
     setError(null);
     setCopiedScript(false);
-  }, [isOpen, syncUrl]);
+    setCopiedFormLink(false);
+  }, [isOpen, googleFormUrl, syncUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -54,26 +65,40 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const validateAndSave = (syncImmediately: boolean) => {
-    const trimmed = urlDraft.trim();
-    if (trimmed.length > 0 && !isValidWebAppUrl(trimmed)) {
-      setError('Enter a valid URL starting with https:// (e.g., your Apps Script Web App URL).');
+  const validateAndSave = (syncNow: boolean) => {
+    const trimmedForm = formUrlDraft.trim();
+    const trimmedSync = syncUrlDraft.trim();
+
+    if (trimmedForm && !isValidHttpUrl(trimmedForm)) {
+      setError('Google Form link must be a valid URL starting with https://.');
       return;
     }
-    onSaveUrl(trimmed, syncImmediately && trimmed.length > 0);
+    if (trimmedSync && !isValidHttpUrl(trimmedSync)) {
+      setError('Google Apps Script Web App URL must start with https://.');
+      return;
+    }
+
+    onSaveSettings(trimmedForm, trimmedSync, syncNow && Boolean(trimmedSync));
     onClose();
   };
 
   const handleSyncResponsesClick = async () => {
-    const trimmed = urlDraft.trim();
-    if (!isValidWebAppUrl(trimmed)) {
-      setError('Enter a valid Apps Script Web App URL before syncing responses.');
+    const trimmedForm = formUrlDraft.trim();
+    const trimmedSync = syncUrlDraft.trim();
+
+    if (trimmedForm && !isValidHttpUrl(trimmedForm)) {
+      setError('Google Form link must be a valid URL starting with https://.');
       return;
     }
-    if (trimmed !== syncUrl.trim()) {
-      onSaveUrl(trimmed, false);
+    if (!isValidHttpUrl(trimmedSync)) {
+      setError(
+        'Paste your Google Apps Script Web App URL below to import responses from your Sheet.'
+      );
+      return;
     }
-    await onSyncResponses(trimmed);
+    setError(null);
+    onSaveSettings(trimmedForm, trimmedSync, false);
+    await onSyncResponses(trimmedSync);
   };
 
   const handleCopySnippet = async () => {
@@ -82,7 +107,19 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       setCopiedScript(true);
       setTimeout(() => setCopiedScript(false), 2000);
     } catch {
-      // Ignore clipboard failure
+      // ignore
+    }
+  };
+
+  const handleCopyFormLink = async () => {
+    const trimmed = formUrlDraft.trim();
+    if (!trimmed) return;
+    try {
+      await navigator.clipboard.writeText(trimmed);
+      setCopiedFormLink(true);
+      setTimeout(() => setCopiedFormLink(false), 2000);
+    } catch {
+      // ignore
     }
   };
 
@@ -91,7 +128,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="sync-settings-title"
+      aria-labelledby="link-form-modal-title"
       onClick={onClose}
     >
       <div
@@ -105,20 +142,20 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
             </div>
             <div>
               <h3
-                id="sync-settings-title"
+                id="link-form-modal-title"
                 className="font-display text-lg font-bold text-zinc-50"
               >
-                Google Form & Sheet Sync
+                Link Google Form
               </h3>
               <p className="text-xs text-zinc-400">
-                Push poll games to your Form and pull RSVP responses from your Sheet.
+                Paste your existing Google Form link — no Google sign-in required.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close sync settings"
+            aria-label="Close Google Form settings"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -128,138 +165,194 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            validateAndSave(true);
+            validateAndSave(false);
           }}
-          className="mt-5 space-y-4"
+          className="mt-5 space-y-5"
           noValidate
         >
+          {/* 1. Direct Existing Google Form Link */}
           <div>
             <label
-              htmlFor="apps-script-url"
-              className="block text-xs font-medium text-zinc-300"
+              htmlFor="google-form-link-input"
+              className="block text-xs font-medium text-zinc-200"
             >
-              Google Apps Script Web App URL
+              Google Form URL
             </label>
-            <input
-              id="apps-script-url"
-              type="url"
-              value={urlDraft}
-              onChange={(e) => {
-                setUrlDraft(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-              className="mt-1.5 h-10 w-full rounded-lg bg-zinc-950 border border-white/[0.1] px-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-            />
-            {error ? (
-              <p className="mt-1.5 text-xs text-rose-400" role="alert">
-                {error}
-              </p>
-            ) : (
-              <p className="mt-2 text-xs text-zinc-400 leading-relaxed">
-                <strong className="text-zinc-200 font-medium">Poll Sync (POST):</strong> Adding or
-                removing games sends{' '}
-                <code className="font-mono text-indigo-300">{`{ "games": [...] }`}</code> to update
-                your Google Form.{' '}
-                <strong className="text-zinc-200 font-medium">Responses Sync (GET):</strong> Fetches
-                Sheet rows and automatically reads{' '}
-                <code className="font-mono text-violet-300">Preferred Day</code> and{' '}
-                <code className="font-mono text-violet-300">Preferred Start Time</code> columns.
-              </p>
-            )}
-            {lastSyncedAt && (
-              <p className="mt-1.5 text-xs text-emerald-400 font-mono tabular-nums">
-                Last form sync: {lastSyncedAt}
-              </p>
-            )}
-          </div>
-
-          {/* Fetch Responses Action Strip */}
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-zinc-950/75 border border-white/[0.08] px-4 py-3">
-            <div>
-              <p className="text-xs font-medium text-zinc-200">
-                Import Google Sheet Responses
-              </p>
-              <p className="text-[11px] text-zinc-400">
-                Fetches RSVPs, games, preferred days, and start times via GET.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleSyncResponsesClick}
-              disabled={!urlDraft.trim() || syncingResponses}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-violet-500/20 border border-violet-400/35 px-3.5 text-xs font-medium text-violet-200 transition-colors hover:bg-violet-500/30 hover:text-white disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {syncingResponses ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-              ) : (
-                <Download className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>{syncingResponses ? 'Syncing…' : 'Sync Responses'}</span>
-            </button>
-          </div>
-
-          {/* Collapsible Apps Script Example */}
-          <div className="border-t border-white/[0.08] pt-3">
-            <button
-              type="button"
-              onClick={() => setShowScript((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300 hover:text-indigo-200 transition-colors cursor-pointer"
-            >
-              {showScript ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {showScript ? 'Hide' : 'Show'} sample Google Apps Script (POST + GET)
-              </span>
-            </button>
-
-            {showScript && (
-              <div className="mt-2.5 rounded-xl bg-zinc-950 border border-white/[0.08] p-3.5">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
-                  <span className="text-xs text-zinc-400">
-                    Deploy as Web App (Execute as: Me · Access: Anyone)
-                  </span>
+            <div className="mt-1.5 flex gap-2">
+              <input
+                id="google-form-link-input"
+                type="url"
+                value={formUrlDraft}
+                onChange={(e) => {
+                  setFormUrlDraft(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="https://docs.google.com/forms/d/e/.../viewform or https://forms.gle/..."
+                autoFocus
+                className="h-10 flex-1 rounded-lg bg-zinc-950 border border-white/[0.1] px-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+              {formUrlDraft.trim() && isValidHttpUrl(formUrlDraft) && (
+                <>
                   <button
                     type="button"
-                    onClick={handleCopySnippet}
-                    className="inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                    onClick={handleCopyFormLink}
+                    title="Copy Google Form link"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-800 border border-white/[0.1] text-zinc-300 hover:bg-zinc-700 hover:text-white shrink-0 cursor-pointer"
                   >
-                    {copiedScript ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-400" />
-                        <span>Copied</span>
-                      </>
+                    {copiedFormLink ? (
+                      <Check className="h-4 w-4 text-emerald-400" />
                     ) : (
-                      <>
-                        <Copy className="h-3 w-3" />
-                        <span>Copy Script</span>
-                      </>
+                      <Copy className="h-4 w-4" />
                     )}
                   </button>
-                </div>
-                <pre className="mt-2.5 overflow-x-auto font-mono text-[11px] leading-relaxed text-zinc-300">
-                  {APPS_SCRIPT_SNIPPET}
-                </pre>
-              </div>
-            )}
+                  <a
+                    href={formUrlDraft.trim()}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open Google Form in new tab"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-800 border border-white/[0.1] text-zinc-300 hover:bg-zinc-700 hover:text-white shrink-0"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                </>
+              )}
+            </div>
+            <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+              Links your existing Google Form directly to the dashboard bar and automatically
+              includes it when you click <strong className="text-zinc-200 font-medium">Copy Discord Summary</strong>.
+            </p>
           </div>
 
+          {/* 2. Optional Apps Script Sync URL */}
+          <div className="border-t border-white/[0.08] pt-4 space-y-3">
+            <div>
+              <label
+                htmlFor="apps-script-url-input"
+                className="block text-xs font-medium text-zinc-200"
+              >
+                Google Apps Script Web App URL{' '}
+                <span className="text-zinc-500 font-normal">(optional auto-sync)</span>
+              </label>
+              <input
+                id="apps-script-url-input"
+                type="url"
+                value={syncUrlDraft}
+                onChange={(e) => {
+                  setSyncUrlDraft(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                className="mt-1.5 h-10 w-full rounded-lg bg-zinc-950 border border-white/[0.1] px-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+              <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+                Optional webhook to push poll games to your Form (<code className="font-mono text-indigo-300">POST</code>)
+                and pull <code className="font-mono text-violet-300">Preferred Date</code> /{' '}
+                <code className="font-mono text-violet-300">Preferred Start Time</code> responses
+                from your linked Sheet (<code className="font-mono text-violet-300">GET</code>).
+              </p>
+              {lastSyncedAt && (
+                <p className="mt-1.5 text-xs text-emerald-400 font-mono tabular-nums">
+                  Last synced: {lastSyncedAt}
+                </p>
+              )}
+            </div>
+
+            {syncUrlDraft.trim().length > 0 && (
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-zinc-950/75 border border-white/[0.08] px-4 py-3">
+                <div>
+                  <p className="text-xs font-medium text-zinc-200">
+                    Import Sheet Responses Now
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    Pulls RSVPs, games, dates, and times from your linked Sheet.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSyncResponsesClick}
+                  disabled={syncingResponses}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-violet-500/20 border border-violet-400/35 px-3.5 text-xs font-medium text-violet-200 hover:bg-violet-500/30 hover:text-white disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {syncingResponses ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>{syncingResponses ? 'Syncing…' : 'Sync Responses'}</span>
+                </button>
+              </div>
+            )}
+
+            {/* Collapsible Apps Script Example */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowScript((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300 hover:text-indigo-200 transition-colors cursor-pointer"
+              >
+                {showScript ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {showScript ? 'Hide' : 'Show'} optional Apps Script template
+                </span>
+              </button>
+
+              {showScript && (
+                <div className="mt-2.5 rounded-xl bg-zinc-950 border border-white/[0.08] p-3.5">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                    <span className="text-xs text-zinc-400">
+                      Deploy as Web App (Execute as: Me · Access: Anyone)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopySnippet}
+                      className="inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                    >
+                      {copiedScript ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>Copy Script</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <pre className="mt-2.5 overflow-x-auto font-mono text-[11px] leading-relaxed text-zinc-300">
+                    {APPS_SCRIPT_SNIPPET}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-xs text-rose-400" role="alert">
+              {error}
+            </p>
+          )}
+
+          {/* Footer Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-white/[0.08]">
             <div>
-              {syncUrl && (
+              {(googleFormUrl || syncUrl) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setUrlDraft('');
-                    onSaveUrl('', false);
+                    setFormUrlDraft('');
+                    setSyncUrlDraft('');
+                    onSaveSettings('', '', false);
                     onClose();
                   }}
                   className="text-xs font-medium text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
                 >
-                  Disconnect URL
+                  Clear Links
                 </button>
               )}
             </div>
@@ -272,21 +365,23 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                onClick={() => validateAndSave(false)}
-                className="inline-flex h-10 items-center rounded-lg bg-zinc-800 border border-white/[0.12] px-4 text-sm font-medium text-zinc-100 hover:bg-zinc-700 transition-colors cursor-pointer"
-              >
-                Save Only
-              </button>
-              <button
-                type="submit"
-                disabled={!urlDraft.trim()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Save & Sync Form</span>
-              </button>
+              {syncUrlDraft.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => validateAndSave(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500 transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Save &amp; Sync</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="inline-flex h-10 items-center rounded-lg bg-indigo-600 px-5 text-sm font-medium text-white hover:bg-indigo-500 transition-colors cursor-pointer"
+                >
+                  Save Form Link
+                </button>
+              )}
             </div>
           </div>
         </form>

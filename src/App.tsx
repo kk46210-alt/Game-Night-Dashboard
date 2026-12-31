@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Copy, ExternalLink, Link2 } from 'lucide-react';
+import { ChosenSchedulesSection } from './components/ChosenSchedulesSection';
 import { HeaderBar } from './components/HeaderBar';
 import { OverviewStats } from './components/OverviewStats';
 import { ParticipantModal } from './components/ParticipantModal';
@@ -7,14 +9,11 @@ import { PollSection } from './components/PollSection';
 import { ResetConfirmModal } from './components/ResetConfirmModal';
 import { SyncSettingsModal } from './components/SyncSettingsModal';
 import { ToastContainer } from './components/ToastContainer';
-import {
-  createSampleState,
-  loadDashboardState,
-  saveDashboardState,
-} from './data/initialData';
+import { loadDashboardState, saveDashboardState } from './data/initialData';
 import {
   DashboardState,
   Participant,
+  PollGame,
   RsvpStatus,
   SyncState,
   ToastMessage,
@@ -35,6 +34,7 @@ export default function App() {
   });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [justCopied, setJustCopied] = useState(false);
+  const [copiedFormLink, setCopiedFormLink] = useState(false);
   const [syncingResponses, setSyncingResponses] = useState(false);
 
   // Modal states
@@ -46,7 +46,7 @@ export default function App() {
   const copyTimerRef = useRef<number | null>(null);
   const syncRequestCounter = useRef(0);
 
-  // Persist every state change to localStorage
+  // Auto-save all state to localStorage
   useEffect(() => {
     saveDashboardState(state);
   }, [state]);
@@ -87,7 +87,6 @@ export default function App() {
       }));
 
       const result = await syncGamesToGoogleForm(trimmedUrl, gameNames);
-      // Ignore stale responses if a newer sync started in the meantime
       if (requestId !== syncRequestCounter.current) return;
 
       if (result.ok) {
@@ -117,44 +116,141 @@ export default function App() {
     [pushToast]
   );
 
-  // Header actions
-  const handleUpdateTitle = (eventTitle: string) => {
-    setState((prev) => ({ ...prev, eventTitle }));
-  };
+  const handleSyncResponses = useCallback(
+    async (syncUrlOverride?: string, silentIfEmpty = false) => {
+      const targetUrl = (syncUrlOverride ?? state.syncUrl).trim();
+      if (!targetUrl) {
+        setSyncModalOpen(true);
+        return;
+      }
 
-  const handleUpdateDateTime = (eventDateTime: string) => {
-    setState((prev) => ({ ...prev, eventDateTime }));
+      setSyncingResponses(true);
+      const result = await fetchResponsesFromGoogleSheet(targetUrl);
+      setSyncingResponses(false);
+
+      if (!result.ok) {
+        pushToast('Response Sync Failed', 'error', result.error);
+        return;
+      }
+
+      // Replace roster strictly with the live responses pulled from the Sheet
+      const syncedParticipants: Participant[] = result.participants.map(
+        (incoming, idx) => ({
+          id: `resp-${idx + 1}-${incoming.username.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          username: incoming.username,
+          status: incoming.status,
+          games: incoming.games,
+          notes: incoming.notes,
+          preferredDate: incoming.preferredDate,
+          preferredDay: incoming.preferredDay,
+          preferredTime: incoming.preferredTime,
+        })
+      );
+
+      // Also tally poll votes from response game picks if any responses include games
+      const responseGameCounts = new Map<string, { name: string; count: number }>();
+      let hasAnyGamePicks = false;
+      for (const p of syncedParticipants) {
+        for (const gameName of p.games) {
+          const trimmed = gameName.trim();
+          if (!trimmed) continue;
+          hasAnyGamePicks = true;
+          const key = trimmed.toLowerCase();
+          const prevEntry = responseGameCounts.get(key);
+          if (prevEntry) {
+            prevEntry.count += 1;
+          } else {
+            responseGameCounts.set(key, { name: trimmed, count: 1 });
+          }
+        }
+      }
+
+      setState((prev) => {
+        let nextGames: PollGame[] = prev.games;
+        if (hasAnyGamePicks) {
+          const updatedGames: PollGame[] = prev.games.map((g) => {
+            const match = responseGameCounts.get(g.name.toLowerCase());
+            return { ...g, votes: match ? match.count : 0 };
+          });
+          const existingKeys = new Set(prev.games.map((g) => g.name.toLowerCase()));
+          for (const [key, entry] of responseGameCounts.entries()) {
+            if (!existingKeys.has(key)) {
+              updatedGames.push({
+                id: createId('game'),
+                name: entry.name,
+                votes: entry.count,
+                createdAt: Date.now(),
+              });
+            }
+          }
+          nextGames = updatedGames;
+        }
+
+        return {
+          ...prev,
+          games: nextGames,
+          participants: syncedParticipants,
+        };
+      });
+
+      if (syncedParticipants.length === 0) {
+        if (!silentIfEmpty) {
+          pushToast(
+            'No responses yet',
+            'info',
+            'The linked Sheet currently has 0 submitted responses.'
+          );
+        }
+      } else {
+        pushToast(
+          'Responses Synced ✓',
+          'success',
+          `Loaded ${syncedParticipants.length} ${
+            syncedParticipants.length === 1 ? 'response' : 'responses'
+          } from Google Form.`
+        );
+      }
+    },
+    [pushToast, state.syncUrl]
+  );
+
+  // Automatically pull live responses on page load when a Sync URL is already configured
+  const didInitialAutoPull = useRef(false);
+  useEffect(() => {
+    if (!didInitialAutoPull.current && state.syncUrl.trim()) {
+      didInitialAutoPull.current = true;
+      void handleSyncResponses(state.syncUrl, true);
+    }
+  }, [handleSyncResponses, state.syncUrl]);
+
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fall through
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
   };
 
   const handleCopySummary = async () => {
     const markdown = buildDiscordSummary(state);
-    let copied = false;
-
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(markdown);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = markdown;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.focus();
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
-
+    const copied = await copyTextToClipboard(markdown);
     if (copied) {
       setJustCopied(true);
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
@@ -165,11 +261,40 @@ export default function App() {
         'Ready to paste into your Discord channel.'
       );
     } else {
-      pushToast(
-        'Clipboard unavailable',
-        'error',
-        'Your browser blocked clipboard access.'
+      pushToast('Clipboard unavailable', 'error', 'Your browser blocked clipboard access.');
+    }
+  };
+
+  const handleCopyFormLink = async () => {
+    const url = state.googleFormUrl.trim();
+    if (!url) return;
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
+      setCopiedFormLink(true);
+      window.setTimeout(() => setCopiedFormLink(false), 2000);
+      pushToast('Google Form link copied', 'success', 'Paste it into Discord for RSVPs.');
+    }
+  };
+
+  const handleSaveFormSettings = (
+    googleFormUrl: string,
+    syncUrl: string,
+    syncFormNow: boolean
+  ) => {
+    setState((prev) => ({ ...prev, googleFormUrl, syncUrl }));
+    if (!googleFormUrl && !syncUrl) {
+      setSyncState({ status: 'idle', lastSyncedAt: null, errorMessage: null });
+      pushToast('Google Form links cleared', 'info');
+      return;
+    }
+    if (syncFormNow && syncUrl) {
+      void triggerFormSync(
+        syncUrl,
+        state.games.map((g) => g.name)
       );
+      void handleSyncResponses(syncUrl, true);
+    } else {
+      pushToast('Google Form linked ✓', 'success');
     }
   };
 
@@ -239,92 +364,6 @@ export default function App() {
     );
   };
 
-  const handleSaveSyncUrl = (url: string, syncImmediately: boolean) => {
-    setState((prev) => ({ ...prev, syncUrl: url }));
-    if (!url) {
-      setSyncState({ status: 'idle', lastSyncedAt: null, errorMessage: null });
-      pushToast('Google Form sync disconnected', 'info');
-      return;
-    }
-    if (syncImmediately) {
-      void triggerFormSync(
-        url,
-        state.games.map((g) => g.name)
-      );
-    } else {
-      setSyncState((prev) => ({ ...prev, status: 'idle', errorMessage: null }));
-      pushToast('Sync URL saved', 'success', 'New poll changes will auto-sync.');
-    }
-  };
-
-  const handleSyncResponses = useCallback(
-    async (urlOverride?: string) => {
-      const targetUrl = (urlOverride ?? state.syncUrl).trim();
-      if (!targetUrl) {
-        setSyncModalOpen(true);
-        return;
-      }
-
-      setSyncingResponses(true);
-      const result = await fetchResponsesFromGoogleSheet(targetUrl);
-      setSyncingResponses(false);
-
-      if (!result.ok) {
-        pushToast('Response Sync Failed', 'error', result.error);
-        return;
-      }
-
-      if (result.participants.length === 0) {
-        pushToast(
-          'No responses found',
-          'info',
-          'The Sheet returned 0 rows with a Discord Username column.'
-        );
-        return;
-      }
-
-      setState((prev) => {
-        const merged = [...prev.participants];
-        for (const incoming of result.participants) {
-          const existingIdx = merged.findIndex(
-            (p) => p.username.toLowerCase() === incoming.username.toLowerCase()
-          );
-          if (existingIdx >= 0) {
-            const existing = merged[existingIdx];
-            merged[existingIdx] = {
-              ...existing,
-              status: incoming.status,
-              games: incoming.games.length > 0 ? incoming.games : existing.games,
-              notes: incoming.notes || existing.notes,
-              preferredDay: incoming.preferredDay || existing.preferredDay,
-              preferredTime: incoming.preferredTime || existing.preferredTime,
-            };
-          } else {
-            merged.push({
-              id: createId('part'),
-              username: incoming.username,
-              status: incoming.status,
-              games: incoming.games,
-              notes: incoming.notes,
-              preferredDay: incoming.preferredDay,
-              preferredTime: incoming.preferredTime,
-            });
-          }
-        }
-        return { ...prev, participants: merged };
-      });
-
-      pushToast(
-        'Responses Synced ✓',
-        'success',
-        `Imported ${result.participants.length} ${
-          result.participants.length === 1 ? 'response' : 'responses'
-        } from Google Sheet.`
-      );
-    },
-    [pushToast, state.syncUrl]
-  );
-
   // Participant actions
   const handleToggleParticipantStatus = (id: string) => {
     setState((prev) => ({
@@ -343,7 +382,7 @@ export default function App() {
     status: RsvpStatus;
     games: string[];
     notes: string;
-    preferredDay: string;
+    preferredDate: string;
     preferredTime: string;
   }) => {
     if (data.id) {
@@ -357,7 +396,7 @@ export default function App() {
                 status: data.status,
                 games: data.games,
                 notes: data.notes,
-                preferredDay: data.preferredDay,
+                preferredDate: data.preferredDate,
                 preferredTime: data.preferredTime,
               }
             : p
@@ -371,7 +410,7 @@ export default function App() {
         status: data.status,
         games: data.games,
         notes: data.notes,
-        preferredDay: data.preferredDay,
+        preferredDate: data.preferredDate,
         preferredTime: data.preferredTime,
       };
       setState((prev) => ({
@@ -393,7 +432,6 @@ export default function App() {
     }
   };
 
-  // Reset actions
   const handleConfirmReset = (options: {
     clearParticipants: boolean;
     resetVotes: boolean;
@@ -420,31 +458,111 @@ export default function App() {
     pushToast('Session reset', 'info', 'Ready for the next game night.');
   };
 
-  const handleRestoreSampleData = () => {
-    const sample = createSampleState();
-    setState((prev) => ({
-      ...sample,
-      syncUrl: prev.syncUrl,
-    }));
-    pushToast('Sample data restored', 'info');
-  };
+  const hasLinkedForm =
+    state.googleFormUrl.trim().length > 0 || state.syncUrl.trim().length > 0;
 
   return (
     <div className="min-h-screen bg-zinc-950 bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.11),_transparent_55%)] text-zinc-100">
       <HeaderBar
         eventTitle={state.eventTitle}
         eventDateTime={state.eventDateTime}
-        hasSyncUrl={state.syncUrl.trim().length > 0}
-        onUpdateTitle={handleUpdateTitle}
-        onUpdateDateTime={handleUpdateDateTime}
-        onOpenSyncSettings={() => setSyncModalOpen(true)}
+        hasLinkedForm={hasLinkedForm}
+        onUpdateTitle={(eventTitle) => setState((prev) => ({ ...prev, eventTitle }))}
+        onUpdateDateTime={(eventDateTime) =>
+          setState((prev) => ({ ...prev, eventDateTime }))
+        }
+        onOpenFormSettings={() => setSyncModalOpen(true)}
         onCopySummary={handleCopySummary}
         onOpenResetModal={() => setResetModalOpen(true)}
         justCopied={justCopied}
       />
 
       <main className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        {/* Linked Google Form Quick Bar */}
+        {state.googleFormUrl.trim() ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-zinc-900/75 border border-emerald-500/20 px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
+                <Link2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-emerald-300">
+                  Linked Google Form
+                </p>
+                <p className="font-mono text-xs text-zinc-300 truncate">
+                  {state.googleFormUrl}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyFormLink}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-800 border border-white/[0.1] px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-700 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {copiedFormLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Copied Link</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                    <span>Copy Link</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href={state.googleFormUrl.trim()}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-indigo-500/20 border border-indigo-400/35 px-3.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/30 hover:text-white transition-colors whitespace-nowrap"
+              >
+                <span>Open Form</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              </a>
+
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                className="inline-flex h-9 items-center rounded-lg px-2.5 text-xs font-medium text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200 transition-colors cursor-pointer"
+              >
+                Edit
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-zinc-900/70 border border-white/[0.08] px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-3 min-w-0">
+              <Link2 className="h-4 w-4 text-indigo-400 shrink-0" aria-hidden="true" />
+              <p className="text-xs sm:text-sm text-zinc-300">
+                Have an existing Google Form? Paste its link to keep it handy and include it in your
+                Discord summary.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSyncModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-800 border border-white/[0.1] px-3.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 hover:text-white transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+            >
+              <Link2 className="h-3.5 w-3.5 text-indigo-400" />
+              <span>Link Existing Form</span>
+            </button>
+          </div>
+        )}
+
         <OverviewStats participants={state.participants} games={state.games} />
+
+        <ChosenSchedulesSection
+          participants={state.participants}
+          currentEventDateTime={state.eventDateTime}
+          onSelectEventDateTime={(dateTimeLabel) => {
+            setState((prev) => ({ ...prev, eventDateTime: dateTimeLabel }));
+            pushToast('Event time updated', 'success', `Set to ${dateTimeLabel}.`);
+          }}
+        />
 
         <PollSection
           games={state.games}
@@ -459,6 +577,7 @@ export default function App() {
         <ParticipantsRoster
           participants={state.participants}
           syncingResponses={syncingResponses}
+          hasLinkedForm={hasLinkedForm}
           onToggleStatus={handleToggleParticipantStatus}
           onAddClick={() => {
             setEditingParticipant(null);
@@ -492,11 +611,12 @@ export default function App() {
 
       <SyncSettingsModal
         isOpen={syncModalOpen}
+        googleFormUrl={state.googleFormUrl}
         syncUrl={state.syncUrl}
         lastSyncedAt={syncState.lastSyncedAt}
         syncingResponses={syncingResponses}
         onClose={() => setSyncModalOpen(false)}
-        onSaveUrl={handleSaveSyncUrl}
+        onSaveSettings={handleSaveFormSettings}
         onSyncResponses={handleSyncResponses}
       />
 
@@ -504,7 +624,6 @@ export default function App() {
         isOpen={resetModalOpen}
         onClose={() => setResetModalOpen(false)}
         onConfirmReset={handleConfirmReset}
-        onRestoreSampleData={handleRestoreSampleData}
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
