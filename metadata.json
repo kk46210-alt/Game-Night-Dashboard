@@ -1,0 +1,6 @@
+{
+  "name": "Game Night Dashboard",
+  "description": "Track Discord game night RSVPs, run a live game poll, and sync suggested games to a Google Form.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
